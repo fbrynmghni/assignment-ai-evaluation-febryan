@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import faiss
 import asyncio
+import time
 from dotenv import load_dotenv
 from ollama import Client
 
@@ -78,16 +79,27 @@ def build_index() -> None:
     _index, _df = index, df
     print(f"[RAG] index siap: {index.ntotal} dokumen, dimensi {vectors.shape[1]}")
 
-def semantic_search(query: str, top_k: int = 3) -> list[dict]:
+def semantic_search(query: str, top_k: int = 3, timings: dict | None = None) -> list[dict]:
     """
     # TODO: implementasikan semantic search terhadap index yang sudah dibangun.
     # Referensi: starter_notebook_semantic_search.ipynb, Section 5.
+
+    [Assignment 5] `timings` opsional: kalau diberi dict, fungsi ini mengisi
+    waktu embedding & FAISS search (ms) ke dalamnya. Pemanggil lama
+    (try_search.py) tidak perlu berubah.
     """
     if _index is None: 
         build_index()
 
+    t0 = time.perf_counter()
     query_vec = _embed(["search_query: " + query])
+    t1 = time.perf_counter()
     scores, ids = _index.search(query_vec, top_k)
+    t2 = time.perf_counter()
+
+    if timings is not None:
+        timings["embed_ms"] = round((t1 - t0) * 1000, 1)
+        timings["search_ms"] = round((t2 - t1) * 1000, 1)
 
     results = []
     for score, i in zip(scores[0], ids[0]):
@@ -109,7 +121,7 @@ def _build_context(results: list[dict]) -> str:
         for r in results
     )
 
-async def answer_from_knowledge_base(query: str) -> str:
+async def answer_from_knowledge_base(query: str, metrics: dict | None = None) -> str:
     """
     Fungsi yang dipanggil router.py ketika intent = 'faq'.
     Menjalankan semantic search, menyusun prompt dengan context hasil retrieval,
@@ -117,18 +129,32 @@ async def answer_from_knowledge_base(query: str) -> str:
 
     # TODO: implementasikan alur lengkap: semantic_search -> build prompt
     # (Persona/Task/Context/Format, lihat Assignment 3 Section 6) -> panggil LLM.
+
+    [Assignment 5] `metrics` opsional: kalau diberi dict, fungsi ini mengisi
+    data evaluasi (waktu per tahap, hasil retrieval, token). Return value
+    tetap string jawaban, jadi pemanggil lama tidak rusak.
     """
+    if metrics is None:
+        metrics = {}  # tetap diisi, tapi dibuang setelah fungsi selesai
+
     # 1) Retrieval (fungsi sync → jalanin di thread terpisah)
-    results = await asyncio.to_thread(semantic_search, query)
+    results = await asyncio.to_thread(semantic_search, query, 3, metrics)
+    metrics["retrieved"] = [
+        {"faq_id": r["faq_id"], "score": round(r["score"], 3)} for r in results
+    ]
 
     # 2) Lapis 1: buang yang jelas gak relevan
     if not results or results[0]["score"] < SCORE_THRESHOLD:
+        metrics["passed_threshold"] = False
         return FALLBACK_ANSWER
+    metrics["passed_threshold"] = True
 
     # 3) Susun prompt
     user_prompt = f"CONTEXT:\n{_build_context(results)}\n\nPERTANYAAN: {query}"
+    metrics["prompt_chars"] = len(SYSTEM_PROMPT) + len(user_prompt)
 
     # 4) Generation (lapis 2 ada di SYSTEM_PROMPT)
+    t0 = time.perf_counter()
     response = await asyncio.to_thread(
         _client.chat,
         model=LLM_MODEL,
@@ -139,4 +165,12 @@ async def answer_from_knowledge_base(query: str) -> str:
         think="low",
         options={"temperature": 0},
     )
+    metrics["llm_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+
+    # Angka dari Ollama sendiri. Durasi dari Ollama dalam nanodetik -> ms.
+    metrics["llm_load_ms"] = round((response.load_duration or 0) / 1e6, 1)
+    metrics["prompt_tokens"] = response.prompt_eval_count
+    metrics["completion_tokens"] = response.eval_count  # termasuk token "thinking"
+    metrics["thinking_chars"] = len(response.message.thinking or "")
+
     return response.message.content.strip()
