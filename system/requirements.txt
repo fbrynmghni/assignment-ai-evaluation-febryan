@@ -6,3 +6,4 @@ numpy
 faiss-cpu
 ollama
 python-dotenv
+langsmith

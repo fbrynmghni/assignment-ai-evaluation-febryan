@@ -8,6 +8,8 @@ Pola ini mengikuti workflow router yang sudah dipelajari di Sesi 12.4:
 """
  
 import re
+
+from langsmith import traceable
  
 from app.rag import answer_from_knowledge_base
 from app.tools import get_ticket_status
@@ -49,6 +51,7 @@ async def detect_intent(query: str) -> str:
     return "faq"
  
  
+@traceable(name="handle_query")  # [Assignment 5] LangSmith: root trace per request
 async def handle_query(query: str) -> dict:
     """
     Fungsi utama yang dipanggil oleh endpoint /ask.

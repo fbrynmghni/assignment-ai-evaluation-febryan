@@ -15,6 +15,7 @@ import asyncio
 import time
 from dotenv import load_dotenv
 from ollama import Client
+from langsmith import get_current_run_tree, traceable
 
 load_dotenv()  # wajib sebelum os.getenv di bawah
 
@@ -79,6 +80,7 @@ def build_index() -> None:
     _index, _df = index, df
     print(f"[RAG] index siap: {index.ntotal} dokumen, dimensi {vectors.shape[1]}")
 
+@traceable(run_type="retriever", name="semantic_search")  # [Assignment 5] LangSmith
 def semantic_search(query: str, top_k: int = 3, timings: dict | None = None) -> list[dict]:
     """
     # TODO: implementasikan semantic search terhadap index yang sudah dibangun.
@@ -121,6 +123,34 @@ def _build_context(results: list[dict]) -> str:
         for r in results
     )
 
+@traceable(
+    run_type="llm",
+    name="ollama_chat",
+    metadata={"ls_provider": "ollama", "ls_model_name": LLM_MODEL},
+)
+def _call_llm(user_prompt: str):
+    """[Assignment 5] Panggilan LLM dipisah ke fungsi sendiri supaya bisa
+    di-trace LangSmith sebagai run tipe 'llm' lengkap dengan jumlah token."""
+    response = _client.chat(
+        model=LLM_MODEL,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ],
+        think="low",
+        options={"temperature": 0},
+    )
+    run = get_current_run_tree()
+    if run is not None:  # None kalau tracing mati
+        run.set(usage_metadata={
+            "input_tokens": response.prompt_eval_count or 0,
+            "output_tokens": response.eval_count or 0,
+            "total_tokens": (response.prompt_eval_count or 0) + (response.eval_count or 0),
+        })
+    return response
+
+
+@traceable(name="answer_from_knowledge_base")  # [Assignment 5] LangSmith
 async def answer_from_knowledge_base(query: str, metrics: dict | None = None) -> str:
     """
     Fungsi yang dipanggil router.py ketika intent = 'faq'.
@@ -155,16 +185,7 @@ async def answer_from_knowledge_base(query: str, metrics: dict | None = None) ->
 
     # 4) Generation (lapis 2 ada di SYSTEM_PROMPT)
     t0 = time.perf_counter()
-    response = await asyncio.to_thread(
-        _client.chat,
-        model=LLM_MODEL,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ],
-        think="low",
-        options={"temperature": 0},
-    )
+    response = await asyncio.to_thread(_call_llm, user_prompt)
     metrics["llm_ms"] = round((time.perf_counter() - t0) * 1000, 1)
 
     # Angka dari Ollama sendiri. Durasi dari Ollama dalam nanodetik -> ms.
