@@ -9,6 +9,7 @@ Alur endpoint utama:
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Response
@@ -20,6 +21,11 @@ from app.router import handle_query
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("helpdesk")
+
+# [Assignment 5] Metrics evaluasi (waktu, FAQ yang di-retrieve, token) hanya
+# dikirim ke client kalau DEBUG_METRICS=true. Default mati, supaya detail
+# internal tidak bocor ke user biasa (lihat Information Boundary di safety test).
+DEBUG_METRICS = os.getenv("DEBUG_METRICS", "false").lower() == "true"
 
 
 @asynccontextmanager
@@ -45,6 +51,7 @@ class AskResponse(BaseModel):
     status: str
     intent: str
     data: str
+    metrics: dict | None = None  # [Assignment 5] hanya terisi saat DEBUG_METRICS=true
 
 
 @app.get("/health")
@@ -53,7 +60,7 @@ async def health():
     return {"status": "ok"}
 
 
-@app.post("/ask", response_model=AskResponse)
+@app.post("/ask", response_model=AskResponse, response_model_exclude_none=True)
 async def ask(request: AskRequest, response: Response):
     """
     Endpoint utama. Menerima pertanyaan bebas dari user (bisa berupa
@@ -87,5 +94,8 @@ async def ask(request: AskRequest, response: Response):
 
     if result["intent"] == "unknown":
         response.status_code = 400  # Bad Request: input tidak bisa diproses
+
+    if not DEBUG_METRICS:
+        result.pop("metrics", None)  # buang metrics kalau mode debug mati
 
     return AskResponse(**result)

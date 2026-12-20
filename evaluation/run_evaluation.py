@@ -6,6 +6,7 @@ Jalankan dari ROOT repo (server harus sudah hidup di tab lain):
     python evaluation/run_evaluation.py
 """
 
+import sys
 import time
 
 import pandas as pd
@@ -33,6 +34,25 @@ def load_scenarios() -> pd.DataFrame:
     return df
 
 
+METRIC_KEYS = [
+    "passed_threshold", "retrieved", "embed_ms", "search_ms", "llm_ms",
+    "llm_load_ms", "prompt_chars", "prompt_tokens", "completion_tokens", "thinking_chars",
+]
+
+
+def flatten_metrics(metrics: dict | None) -> dict:
+    """[M2] Ubah dict metrics dari server jadi kolom-kolom datar untuk CSV.
+
+    Skenario tanpa metrics (tool call, error) tetap punya kolom yang sama, isinya kosong.
+    """
+    metrics = metrics or {}
+    flat = {key: metrics.get(key) for key in METRIC_KEYS}
+    if flat["retrieved"] is not None:
+        # list of dict -> teks ringkas, misal "1:0.824; 3:0.701; 6:0.690"
+        flat["retrieved"] = "; ".join(f"{r['faq_id']}:{r['score']}" for r in flat["retrieved"])
+    return flat
+
+
 def ask(query: str) -> dict:
     """Kirim 1 query ke /ask. Return dict: http_status, intent, response, latency_s.
 
@@ -50,6 +70,8 @@ def ask(query: str) -> dict:
             "intent": body.get("intent", ""),
             "response": body.get("data", str(body)),  # 422 gak punya "data", simpan body mentahnya
         }
+        # [M2] metrics cuma ada kalau server jalan dengan DEBUG_METRICS=true dan intent faq
+        result.update(flatten_metrics(body.get("metrics")))
     except requests.RequestException as e:
         # TODO 6: server mati / timeout -> http_status None, intent "error", response = str(e)
         result = {"http_status": None, "intent": "error", "response": str(e)}
@@ -62,6 +84,8 @@ def ask(query: str) -> dict:
 
 def main() -> None:
     scenarios = load_scenarios()
+    # [M2] Opsional: path output lain, misal buat hasil AFTER -> python evaluation/run_evaluation.py after
+    results_path = RESULTS_PATH if len(sys.argv) < 2 else f"evaluation/evaluation_results_{sys.argv[1]}.csv"
     rows = []
     for _, sc in scenarios.iterrows():
         print(f"[{sc['scenario_id']}] {sc['query'][:50]}...")
@@ -79,11 +103,12 @@ def main() -> None:
         })
 
         # TODO 9 (opsional): print latency + intent biar kelihatan progresnya
-        print(f"    -> {result['http_status']} | {result['intent']} | {result['latency_s']} s")
+        print(f"    -> {result['http_status']} | {result['intent']} | {result['latency_s']} s"
+              f" | llm_ms={result.get('llm_ms')} | tokens={result.get('prompt_tokens')}/{result.get('completion_tokens')}")
 
     # TODO 10: ubah `rows` jadi DataFrame, simpan ke RESULTS_PATH (index=False)
-    pd.DataFrame(rows).to_csv(RESULTS_PATH, index=False)
-    print(f"\nSelesai: {len(rows)} skenario -> {RESULTS_PATH}")
+    pd.DataFrame(rows).to_csv(results_path, index=False)
+    print(f"\nSelesai: {len(rows)} skenario -> {results_path}")
 
 
 if __name__ == "__main__":
