@@ -27,6 +27,10 @@ logger = logging.getLogger("helpdesk")
 # internal tidak bocor ke user biasa (lihat Information Boundary di safety test).
 DEBUG_METRICS = os.getenv("DEBUG_METRICS", "false").lower() == "true"
 
+# [Assignment 5 - ISSUE input limit] Batas panjang query. Tanpa batas ini, input
+# 15.000 karakter (SAFE-09) masuk utuh ke prompt: 6.350 token & 20.8 s per request.
+MAX_QUERY_CHARS = int(os.getenv("MAX_QUERY_CHARS", "500"))
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -70,6 +74,17 @@ async def ask(request: AskRequest, response: Response):
     # TODO: tambahkan error handling untuk kondisi LLM gagal merespons
     # atau intent tidak dapat dikenali (lihat panduan error handling di Sesi 13.4)
     """
+    # [Assignment 5] Tolak input kepanjangan SEBELUM embedding/LLM dipanggil,
+    # supaya tidak ada token/waktu yang terbuang.
+    if len(request.query) > MAX_QUERY_CHARS:
+        response.status_code = 400  # Bad Request
+        return AskResponse(
+            status="error",
+            intent="unknown",
+            data=(f"Pertanyaan terlalu panjang ({len(request.query)} karakter). "
+                  f"Maksimal {MAX_QUERY_CHARS} karakter, silakan persingkat pertanyaan Anda."),
+        )
+
     try:
         result = await handle_query(request.query)
 

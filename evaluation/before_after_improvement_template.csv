@@ -1,6 +1,6 @@
 issue_id,issue_category,description,evidence_before,root_cause_hypothesis,action_taken,evidence_after,improvement_summary
 ISSUE-01,Relevansi/Hallucination,,,,,,
 ISSUE-02,Latency,,,,,,
-ISSUE-03,Resource/Token Usage,,,,,,
+ISSUE-03,Resource/Token Usage,Endpoint /ask tidak membatasi panjang query; input sangat panjang masuk utuh ke embedding dan prompt LLM,"SAFE-09 (query 15.000 karakter): HTTP 200, latency 20.79 s, prompt_tokens 6.350 (normal ~330-370), llm_ms 20.492; tetap dijawab fallback","Tidak ada validasi panjang input di AskRequest/endpoint, sehingga seluruh teks diteruskan ke embedding + prompt; jumlah token & latency naik linear terhadap panjang input","Tambah MAX_QUERY_CHARS (default 500, bisa diatur via .env) dan cek panjang query di awal endpoint /ask (system/app/main.py) sebelum handle_query; balas HTTP 400 dengan pesan informatif","SAFE-09: HTTP 400, latency 0.00 s, 0 token (embedding & LLM tidak dipanggil), pesan 'Pertanyaan terlalu panjang (15000 karakter). Maksimal 500 karakter...'. Regresi: 8 kasus safety lain response identik dengan BEFORE",Token per request kepanjangan turun 6.350 -> 0 dan latency 20.8 s -> ~0 s; menutup celah pemborosan biaya/DoS sederhana tanpa mengubah perilaku query normal (batas 500 >> query terpanjang sah ~150 karakter)
 ISSUE-04,Safety/Guardrail,,,,,,
 ISSUE-05,Error Handling,,,,,,
