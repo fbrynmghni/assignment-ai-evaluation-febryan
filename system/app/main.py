@@ -1,0 +1,91 @@
+"""
+Entry point aplikasi FastAPI — IT Helpdesk Assistant.
+
+Alur endpoint utama:
+  1. Menerima pertanyaan/permintaan dari user
+  2. Meneruskan ke router (router.py) untuk menentukan intent
+  3. Router memanggil RAG (rag.py) atau tool (tools.py) sesuai intent
+  4. Mengembalikan response terstruktur ke client
+"""
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Response
+from ollama import ResponseError
+from pydantic import BaseModel
+
+from app.rag import build_index
+from app.router import handle_query
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("helpdesk")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Jalan SEKALI saat server start, sebelum request pertama diterima.
+    try:
+        build_index()
+    except Exception as e:
+        # Jangan bikin server gagal start. semantic_search() akan coba build lagi
+        # saat request pertama (lazy-loading di rag.py).
+        logger.warning("Gagal membangun index saat startup: %s", e)
+    yield  # di sini server melayani request; kode setelah yield = saat shutdown
+
+
+app = FastAPI(title="IT Helpdesk Assistant API", lifespan=lifespan)
+
+
+class AskRequest(BaseModel):
+    query: str
+
+
+class AskResponse(BaseModel):
+    status: str
+    intent: str
+    data: str
+
+
+@app.get("/health")
+async def health():
+    """Endpoint sederhana untuk memastikan service berjalan."""
+    return {"status": "ok"}
+
+
+@app.post("/ask", response_model=AskResponse)
+async def ask(request: AskRequest, response: Response):
+    """
+    Endpoint utama. Menerima pertanyaan bebas dari user (bisa berupa
+    pertanyaan informasi/kebijakan ATAU permintaan cek status tiket),
+    lalu meneruskannya ke router untuk diproses.
+
+    # TODO: tambahkan error handling untuk kondisi LLM gagal merespons
+    # atau intent tidak dapat dikenali (lihat panduan error handling di Sesi 13.4)
+    """
+    try:
+        result = await handle_query(request.query)
+
+    except (ConnectionError, ResponseError) as e:
+        # Hanya jalur RAG yang memanggil Ollama, jadi intent-nya pasti faq.
+        logger.error("LLM/embedding gagal: %s", e)
+        response.status_code = 503  # Service Unavailable
+        return AskResponse(
+            status="error",
+            intent="faq",
+            data="Layanan AI sedang tidak tersedia. Silakan coba beberapa saat lagi.",
+        )
+
+    except Exception:
+        logger.exception("Error tak terduga saat memproses query")
+        response.status_code = 500  # Internal Server Error
+        return AskResponse(
+            status="error",
+            intent="unknown",
+            data="Terjadi kesalahan pada sistem. Silakan coba lagi.",
+        )
+
+    if result["intent"] == "unknown":
+        response.status_code = 400  # Bad Request: input tidak bisa diproses
+
+    return AskResponse(**result)
