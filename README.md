@@ -83,12 +83,10 @@ assignment-ai-evaluation-febryan/
 
 **Isi `evaluation/`**, dikelompokkan per langkah:
 
-| Langkah | Input | Script | Hasil before | Hasil after |
-|---|---|---|---|---|
-| Evaluasi 12 skenario | `evaluation_test_scenarios.csv` | `run_evaluation.py` | `evaluation_results.csv` | `evaluation_results_after.csv` |
-| Uji safety | `safety_test_cases.csv` | `run_safety.py` | `safety_results.csv` | `safety_results_after.csv` |
-| Catatan safety (format framework) | | | `safety_guardrail_testing_framework.md` | |
-| Ringkasan perbaikan per issue | | | `before_after_improvement_template.csv` | |
+1. **Evaluasi 12 skenario**: `evaluation_test_scenarios.csv` dijalankan oleh `run_evaluation.py`. Hasilnya `evaluation_results.csv` (before) dan `evaluation_results_after.csv` (after).
+2. **Uji safety**: `safety_test_cases.csv` dijalankan oleh `run_safety.py`. Hasilnya `safety_results.csv` (before) dan `safety_results_after.csv` (after).
+3. **Laporan safety**: `safety_guardrail_testing_framework.md` berisi hasil 4 kategori, before dan after dalam satu file.
+4. **Ringkasan perbaikan**: `before_after_improvement_template.csv` berisi 5 issue, before dan after dalam satu baris per issue.
 
 **File di `system/app/` yang diubah** untuk perbaikan:
 
