@@ -22,7 +22,14 @@ Ada **4 perbaikan di kode** (ISSUE-01, 02, 03, 05) dan 1 penguatan guardrail (IS
 
 ## 1. Tujuan dan Sistem yang Dievaluasi
 
-**Tujuan.** Mengukur seberapa akurat, cepat, hemat, dan aman sistem helpdesk Assignment 4, menemukan akar masalah dari kelemahannya berdasarkan bukti, lalu memperbaikinya dan membuktikan perbaikannya dengan angka before/after.
+**Objective evaluasi.** Sebelum prototype ini dipertimbangkan masuk tahap produksi, evaluasi ini memastikan empat hal: (1) jawaban relevan dan tidak mengarang informasi, (2) waktu respons dan bottleneck-nya diketahui, (3) biaya token per request terkendali, dan (4) sistem tahan terhadap input tidak wajar dan upaya menimpa instruksi. Setiap kelemahan dicari akar masalahnya berdasarkan bukti, diperbaiki di kode, lalu dibuktikan dengan angka before/after.
+
+**Sistem yang dievaluasi: milik sendiri (Assignment 4), bukan reference system.** Alasannya:
+- Sistem Assignment 4 sudah berjalan end-to-end (RAG + tool call + Docker) dan lulus 5 skenario uji, jadi layak dievaluasi.
+- Saya memahami setiap komponen dan keputusan desainnya, sehingga root cause analysis bisa ditelusuri sampai ke baris kode, bukan menebak dari luar.
+- Isi `system/` sepenuhnya project saya sendiri, tidak dicampur dengan reference system.
+
+**Catatan LLM provider.** Brief menyebut Gemini API, tetapi sistem ini memakai **Ollama lokal** (`gpt-oss:20b` + `nomic-embed-text`) sejak Assignment 4, dan penggantian ini sudah dikonfirmasi ke mentor. Konsekuensinya untuk evaluasi: tidak ada biaya per token dalam rupiah, jadi "biaya" diukur dalam jumlah token dan waktu komputasi lokal. Pola temuannya (konteks berlebih, input tanpa batas, cold start) tetap berlaku jika dipindah ke API berbayar, di mana token langsung menjadi biaya.
 
 **Sistem.** Backend FastAPI dengan satu endpoint `POST /ask`:
 
@@ -66,28 +73,31 @@ Komponen yang ditambahkan di Assignment 5 ada di jalur ini: batas panjang input,
 ## 2. Struktur Project
 
 ```
-evaluation/
-├── evaluation_test_scenarios.csv          # 12 skenario (dari brief)
-├── run_evaluation.py                      # jalankan 12 skenario -> CSV (arg "after" -> *_after.csv)
-├── evaluation_results.csv                 # hasil BEFORE + observasi
-├── evaluation_results_after.csv           # hasil AFTER
-├── safety_guardrail_testing_framework.md  # kerangka safety (dari brief)
-├── safety_test_cases.csv                  # 9 kasus uji buatan sendiri, 4 kategori
-├── run_safety.py                          # jalankan 9 kasus safety
-├── safety_results.csv / safety_results_after.csv
-└── before_after_improvement_template.csv  # 5 issue: bukti, akar masalah, aksi, hasil
-system/                                    # sistem Assignment 4 yang dievaluasi
-├── app/main.py      # endpoint /ask, batas panjang input, warm-up saat startup, error handling
-├── app/router.py    # intent detection (regex + keyword + pola "tiket saya")
-├── app/rag.py       # embedding, FAISS, retrieval sub-query, prompt, panggilan LLM + tracing
-├── app/tools.py     # lookup status tiket dari mock_tickets.csv
-├── data/            # knowledge base (31 FAQ) + mock tiket (15)
-├── script/          # script uji manual (try_router.py, try_search.py, dll.)
-├── Dockerfile, .env.example, requirements.txt
-docs/
-└── langsmith_trace_eval11.jpg
-requirements.txt     # dependency script evaluasi (requests, pandas)
+assignment-ai-evaluation-febryan/
+├── system/          → sistem helpdesk yang dievaluasi (kode Assignment 4 + perbaikan)
+├── evaluation/      → skenario uji, script, dan semua hasil evaluasi
+├── docs/            → screenshot trace LangSmith
+├── README.md        → laporan ini
+└── requirements.txt → library untuk script evaluasi (requests, pandas)
 ```
+
+**Isi `evaluation/`**, dikelompokkan per langkah:
+
+| Langkah | Input | Script | Hasil before | Hasil after |
+|---|---|---|---|---|
+| Evaluasi 12 skenario | `evaluation_test_scenarios.csv` | `run_evaluation.py` | `evaluation_results.csv` | `evaluation_results_after.csv` |
+| Uji safety | `safety_test_cases.csv` | `run_safety.py` | `safety_results.csv` | `safety_results_after.csv` |
+| Catatan safety (format framework) | | | `safety_guardrail_testing_framework.md` | |
+| Ringkasan perbaikan per issue | | | `before_after_improvement_template.csv` | |
+
+**File di `system/app/` yang diubah** untuk perbaikan:
+
+| File | Tugas | Perubahan Assignment 5 |
+|---|---|---|
+| `main.py` | Endpoint `/ask` | Batas panjang input (ISSUE-03), warm-up model saat start (ISSUE-02) |
+| `router.py` | Memilih RAG atau cek tiket | Mengenali "tiket saya" tanpa nomor (ISSUE-05) |
+| `rag.py` | Cari FAQ + panggil LLM | Retrieval per sub-pertanyaan + prompt partial answer (ISSUE-01), tracing LangSmith |
+| `tools.py` | Cek status tiket | Tidak diubah |
 
 ---
 
@@ -116,6 +126,16 @@ python evaluation/run_safety.py after        # -> safety_results_after.csv
 
 # Uji router tanpa server (dari system/)
 python -m script.try_router                  # 12/12 sesuai ekspektasi
+```
+
+Menjalankan dengan Docker (opsional, Ollama tetap di host):
+
+```bash
+cd system
+docker build -t it-helpdesk-assistant .
+docker run --rm -p 8000:8000 --env-file .env \
+  -e OLLAMA_HOST=http://host.docker.internal:11434 \
+  it-helpdesk-assistant
 ```
 
 Konfigurasi penting di `system/.env`:
