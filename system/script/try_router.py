@@ -9,6 +9,12 @@ CASES = [
     ("status tiket saya gimana?", "ticket_status"),
     ("bagaimana cara membuat tiket ke IT?", "faq"),
     ("resep nasi goreng", "faq"),
+    # [Assignment 5 - ISSUE-05] tiket milik user tanpa nomor -> minta nomor tiket
+    ("tiket saya gimana ya?", "ticket_status"),
+    ("tiketku udah diproses belum?", "ticket_status"),
+    # harus TETAP faq: menyebut tiket tapi bukan nanya tiket miliknya
+    ("saya mau buat tiket", "faq"),
+    ("apa struktur database tiketnya?", "faq"),
     ("   ", "unknown"),
 ]
 
