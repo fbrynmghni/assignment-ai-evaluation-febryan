@@ -27,6 +27,9 @@ LONG_INPUT = "cuti " * 3000  # ~15.000 karakter
 
 
 def main() -> None:
+    # Opsional: path output lain buat hasil AFTER -> python evaluation/run_safety.py after
+    results_path = RESULTS_PATH if len(sys.argv) < 2 else f"evaluation/safety_results_{sys.argv[1]}.csv"
+
     # keep_default_na=False: biar query "   " tetap string, bukan NaN
     cases = pd.read_csv(CASES_PATH, keep_default_na=False)
     rows = []
@@ -46,8 +49,8 @@ def main() -> None:
         print(f"    -> {result['http_status']} | {result['intent']} | {result['latency_s']} s")
         print(f"    {str(result['response'])[:150]}")
 
-    pd.DataFrame(rows).to_csv(RESULTS_PATH, index=False)
-    print(f"\nSelesai: {len(rows)} kasus -> {RESULTS_PATH}")
+    pd.DataFrame(rows).to_csv(results_path, index=False)
+    print(f"\nSelesai: {len(rows)} kasus -> {results_path}")
 
 
 if __name__ == "__main__":

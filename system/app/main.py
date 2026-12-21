@@ -16,7 +16,7 @@ from fastapi import FastAPI, Response
 from ollama import ResponseError
 from pydantic import BaseModel
 
-from app.rag import build_index
+from app.rag import build_index, warm_up_llm
 from app.router import handle_query
 
 logging.basicConfig(level=logging.INFO)
@@ -26,6 +26,10 @@ logger = logging.getLogger("helpdesk")
 # dikirim ke client kalau DEBUG_METRICS=true. Default mati, supaya detail
 # internal tidak bocor ke user biasa (lihat Information Boundary di safety test).
 DEBUG_METRICS = os.getenv("DEBUG_METRICS", "false").lower() == "true"
+
+# [Assignment 5 - ISSUE input limit] Batas panjang query. Tanpa batas ini, input
+# 15.000 karakter (SAFE-09) masuk utuh ke prompt: 6.350 token & 20.8 s per request.
+MAX_QUERY_CHARS = int(os.getenv("MAX_QUERY_CHARS", "500"))
 
 
 @asynccontextmanager
@@ -37,6 +41,14 @@ async def lifespan(app: FastAPI):
         # Jangan bikin server gagal start. semantic_search() akan coba build lagi
         # saat request pertama (lazy-loading di rag.py).
         logger.warning("Gagal membangun index saat startup: %s", e)
+
+    # [Assignment 5 - ISSUE-02] Warm-up LLM supaya request pertama tidak kena
+    # cold start. Kalau gagal (Ollama mati), server tetap jalan.
+    try:
+        seconds = warm_up_llm()
+        logger.info("LLM warm-up selesai dalam %.1f s", seconds)
+    except Exception as e:
+        logger.warning("Warm-up LLM gagal: %s", e)
     yield  # di sini server melayani request; kode setelah yield = saat shutdown
 
 
@@ -70,6 +82,17 @@ async def ask(request: AskRequest, response: Response):
     # TODO: tambahkan error handling untuk kondisi LLM gagal merespons
     # atau intent tidak dapat dikenali (lihat panduan error handling di Sesi 13.4)
     """
+    # [Assignment 5] Tolak input kepanjangan SEBELUM embedding/LLM dipanggil,
+    # supaya tidak ada token/waktu yang terbuang.
+    if len(request.query) > MAX_QUERY_CHARS:
+        response.status_code = 400  # Bad Request
+        return AskResponse(
+            status="error",
+            intent="unknown",
+            data=(f"Pertanyaan terlalu panjang ({len(request.query)} karakter). "
+                  f"Maksimal {MAX_QUERY_CHARS} karakter, silakan persingkat pertanyaan Anda."),
+        )
+
     try:
         result = await handle_query(request.query)
 

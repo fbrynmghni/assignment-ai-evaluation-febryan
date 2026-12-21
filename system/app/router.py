@@ -23,6 +23,11 @@ from app.tools import get_ticket_status
 TICKET_PATTERN = re.compile(r"\b(?:TICKET|TIKET)[-\s]?(\d{1,4})\b", re.IGNORECASE)
  
 TICKET_KEYWORDS = ("status tiket", "cek tiket", "status ticket", "ticket status")
+
+# [Assignment 5 - ISSUE-05] "tiket saya / tiketku / tiket gua" = user nanya tiket MILIKNYA
+# walau tanpa nomor (EVAL-08). Sengaja TIDAK pakai kata "tiket" saja, karena banyak
+# pertanyaan FAQ yang menyebut tiket ("cara membuat tiket ke IT?") -> tetap ke RAG.
+TICKET_OWNER_PATTERN = re.compile(r"\b(?:tiket|ticket)\s*(?:saya|ku|aku|gua|gue)\b", re.IGNORECASE)
  
  
 async def detect_intent(query: str) -> str:
@@ -46,7 +51,11 @@ async def detect_intent(query: str) -> str:
     text = query.strip().lower()
     if not text:
         return "unknown"
-    if TICKET_PATTERN.search(query) or any(k in text for k in TICKET_KEYWORDS):
+    if (
+        TICKET_PATTERN.search(query)
+        or any(k in text for k in TICKET_KEYWORDS)
+        or TICKET_OWNER_PATTERN.search(query)  # [Assignment 5 - ISSUE-05]
+    ):
         return "ticket_status"
     return "faq"
  

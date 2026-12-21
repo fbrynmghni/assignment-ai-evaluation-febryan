@@ -36,7 +36,7 @@ def load_scenarios() -> pd.DataFrame:
 
 METRIC_KEYS = [
     "passed_threshold", "retrieved", "embed_ms", "search_ms", "llm_ms",
-    "llm_load_ms", "prompt_chars", "prompt_tokens", "completion_tokens", "thinking_chars",
+    "llm_load_ms", "prompt_chars", "prompt_tokens", "completion_tokens", "thinking_chars", "sub_queries"
 ]
 
 
