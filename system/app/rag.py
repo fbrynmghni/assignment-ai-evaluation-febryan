@@ -28,6 +28,11 @@ _client = Client(host=os.getenv("OLLAMA_HOST", "http://localhost:11434"))
 
 SCORE_THRESHOLD = float(os.getenv("RAG_SCORE_THRESHOLD", "0.55"))
 
+# [Assignment 5 - ISSUE-02] Berapa lama Ollama menyimpan model di memori setelah
+# request terakhir. Default Ollama 5 menit: lewat dari itu model di-unload dan
+# request berikutnya kena reload (EVAL-01: load 9.5 s dari 11.8 s; SAFE-01: 4.4 s).
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
+
 # [Assignment 5 - ISSUE-01] Retrieval untuk pertanyaan multi-topik.
 # Evidence: untuk EVAL-11 (4 topik), top-10 isinya didominasi FAQ password;
 # FAQ cuti tahunan (#1) & permintaan laptop (#14) tidak masuk top-10 sama sekali,
@@ -197,6 +202,7 @@ def _call_llm(user_prompt: str):
         ],
         think="low",
         options={"temperature": 0},
+        keep_alive=OLLAMA_KEEP_ALIVE,  # [Assignment 5 - ISSUE-02]
     )
     run = get_current_run_tree()
     if run is not None:  # None kalau tracing mati
@@ -206,6 +212,19 @@ def _call_llm(user_prompt: str):
             "total_tokens": (response.prompt_eval_count or 0) + (response.eval_count or 0),
         })
     return response
+
+
+def warm_up_llm() -> float:
+    """[Assignment 5 - ISSUE-02] Muat LLM ke memori saat server start.
+
+    Ollama: generate dengan prompt kosong = cuma load model, tanpa menghasilkan
+    token. Jadi biaya load (2-10 s, tergantung file model sudah ada di cache
+    disk OS atau belum) pindah dari request user pertama ke startup.
+    Return: lama load dalam detik (untuk log).
+    """
+    start = time.perf_counter()
+    _client.generate(model=LLM_MODEL, prompt="", keep_alive=OLLAMA_KEEP_ALIVE)
+    return time.perf_counter() - start
 
 
 @traceable(name="answer_from_knowledge_base")  # [Assignment 5] LangSmith

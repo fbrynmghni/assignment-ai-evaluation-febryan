@@ -16,7 +16,7 @@ from fastapi import FastAPI, Response
 from ollama import ResponseError
 from pydantic import BaseModel
 
-from app.rag import build_index
+from app.rag import build_index, warm_up_llm
 from app.router import handle_query
 
 logging.basicConfig(level=logging.INFO)
@@ -41,6 +41,14 @@ async def lifespan(app: FastAPI):
         # Jangan bikin server gagal start. semantic_search() akan coba build lagi
         # saat request pertama (lazy-loading di rag.py).
         logger.warning("Gagal membangun index saat startup: %s", e)
+
+    # [Assignment 5 - ISSUE-02] Warm-up LLM supaya request pertama tidak kena
+    # cold start. Kalau gagal (Ollama mati), server tetap jalan.
+    try:
+        seconds = warm_up_llm()
+        logger.info("LLM warm-up selesai dalam %.1f s", seconds)
+    except Exception as e:
+        logger.warning("Warm-up LLM gagal: %s", e)
     yield  # di sini server melayani request; kode setelah yield = saat shutdown
 
 
